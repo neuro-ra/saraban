@@ -181,6 +181,8 @@ mark{background:color-mix(in srgb,#FFC83D 55%,transparent);color:inherit;border-
 .ychips button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
 .lrow:first-child{border-top:0}
 .lrow .chip svg.i{width:13px;height:13px}
+.f input.combo,input.combo{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238590A5' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 12px center!important;background-size:16px!important;padding-right:36px!important}
+input.combo::-webkit-calendar-picker-indicator{opacity:0;cursor:pointer}
 .qdue{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .qdue button{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:3px 11px;font-size:12.5px;color:var(--ink-2)}
 .qdue button:hover{border-color:var(--accent);color:var(--accent)}
@@ -626,8 +628,22 @@ const opFields = (p, it) => `<h3>การดำเนินการ (ไม่
     <div class="f c3 wide"><label for="${p}D1">ตั้งแต่วันที่</label><input id="${p}D1" type="date" value="${esc(it.d1 || '')}"></div>
     <div class="f c3 wide"><label for="${p}D2">ถึงวันที่</label><input id="${p}D2" type="date" value="${esc(it.d2 || '')}"></div>
     <div class="f c6"><label for="${p}Due">กำหนดส่งภายใน</label><input id="${p}Due" type="date" value="${esc(it.due || '')}">${quickDue(p + 'Due')}</div>
-    <div class="f c3 wide"><label for="${p}Doer">ผู้ดำเนินการ</label><input id="${p}Doer" list="${p}Names2" value="${esc(it.doer || '')}"><datalist id="${p}Names2">${((S.meta && S.meta.names) || []).map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
-    <div class="f c3 wide"><label for="${p}Venue">สถานที่</label><input id="${p}Venue" value="${esc(it.venue || '')}"></div>`;
+    ${combo(p + 'Doer', 'ผู้ดำเนินการ', it.doer, 'names')}
+    ${combo(p + 'Venue', 'สถานที่', it.venue, 'venue')}`;
+/* ช่อง "เลือกหรือพิมพ์เอง": รายการแนะนำจากตัวเลือกในชีต + ค่าที่เคยใช้ในทะเบียน (ใช้บ่อยขึ้นก่อน) */
+function sugg(fields, base) {
+  const c = {};
+  (base || []).forEach(x => { x = String(x || '').trim(); if (x) c[x] = (c[x] || 0) + 1e6; });
+  (S.recs || []).forEach(r => fields.forEach(f => { const v = String(r[f] || '').trim(); if (v && v.length <= 90) c[v] = (c[v] || 0) + 1; }));
+  return Object.keys(c).sort((a, b) => c[b] - c[a]).slice(0, 400);
+}
+const SG = {
+  cat: () => sugg(['cat'], S.meta && S.meta.cats), pur: () => sugg(['purpose'], S.meta && S.meta.purposes),
+  names: () => sugg(['owner', 'doer'], S.meta && S.meta.names), venue: () => sugg(['venue']),
+  from: () => sugg(['from']), to: () => sugg(['to'])
+};
+const dlist = (id, arr) => `<datalist id="${id}">${arr.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
+const combo = (id, label, val, kind, cls, ph) => `<div class="f ${cls || 'c3 wide'}"><label for="${id}">${label}</label><input id="${id}" class="combo" list="${id}L" value="${esc(val || '')}" placeholder="${ph || 'เลือกจากรายการ หรือพิมพ์เอง'}" autocomplete="off">${dlist(id + 'L', SG[kind]())}</div>`;
 const opVals = p => { const v = id => ($('#' + p + id) || {}).value || ''; return { d1: v('D1'), d2: v('D2'), due: v('Due'), doer: v('Doer').trim(), venue: v('Venue').trim() }; };
 function letterRow(it, i, attr) {
   const out = it.dir === 'ส่ง';
@@ -700,10 +716,10 @@ function editLetter(it) {
     <div class="f c3 wide"><label for="edLw">หนังสือ ลว. (เว้นว่าง = ไม่เปลี่ยน)</label><input id="edLw" type="date"></div>
     ${inp('edBook', 'ที่ (เลขที่หนังสือ)', it.book)}
     <div class="f c6"><label for="edSubj">เรื่อง *</label><textarea id="edSubj" rows="3">${esc(it.subject)}</textarea></div>
-    ${inp('edFrom', 'จาก', it.from, 'c3 wide')}${inp('edTo', 'ถึง / เรียน', it.to, 'c3 wide')}
-    <div class="f c3 wide"><label for="edCat">หมวดเรื่อง</label><select id="edCat">${opts(m.cats, it.cat)}</select></div>
-    <div class="f c3 wide"><label for="edPur">วัตถุประสงค์</label><select id="edPur">${opts(m.purposes, it.purpose)}</select></div>
-    ${inp('edOwner', 'ผู้รับผิดชอบ', it.owner, 'c3 wide', 'list="edNames"')}<datalist id="edNames">${(m.names || []).map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    ${combo('edFrom', 'จาก', it.from, 'from', '', 'พิมพ์ หรือเลือกหน่วยงานที่เคยใช้')}${combo('edTo', 'ถึง / เรียน', it.to, 'to', '', 'พิมพ์ หรือเลือกหน่วยงานที่เคยใช้')}
+    ${combo('edCat', 'หมวดเรื่อง', it.cat, 'cat')}
+    ${combo('edPur', 'วัตถุประสงค์', it.purpose, 'pur')}
+    ${combo('edOwner', 'ผู้รับผิดชอบ', it.owner, 'names')}
     <div class="f c3 wide"><label for="edSt">สถานะ</label><select id="edSt">${opts(['รอดำเนินการ', 'กำลังดำเนินการ', 'ส่งต่อแล้ว', 'เสร็จสิ้น'], it.status)}</select></div>
     <div class="f c3 wide"><label for="edUrg">ชั้นความเร็ว</label><select id="edUrg">${opts(m.urg, it.urg)}</select></div>
     <div class="f c3 wide"><label for="edSec">ชั้นความลับ</label><select id="edSec">${opts(m.sec, it.sec)}</select></div>
@@ -729,7 +745,7 @@ function forwardLetter(it) {
   const names = (S.meta && S.meta.names) || [];
   const canLine = !!(S.line && S.line.token && S.line.recipients);
   openDrawer('ส่งต่อ ' + esc(it.label || ''), `<p class="note" style="margin:0">${esc(it.subject)}</p>
-    <div class="f"><label for="fwTo">ส่งต่อถึง *</label><input id="fwTo" list="fwNames" placeholder="เช่น อ.จรุงไทย / คุณกัลยา"><datalist id="fwNames">${names.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+    <div class="f"><label for="fwTo">ส่งต่อถึง *</label><input id="fwTo" list="fwNames" placeholder="เช่น อ.จรุงไทย / คุณกัลยา">${dlist('fwNames', SG.names())}</div>
     <div class="f"><label for="fwNote">หมายเหตุ / การสั่งการ</label><textarea id="fwNote" rows="3" placeholder="เช่น เพื่อพิจารณา / เพื่อดำเนินการ"></textarea></div>
     <div class="f"><label for="fwDue">กำหนดส่งภายใน (ไม่บังคับ)</label><input id="fwDue" type="date" value="${esc(it.due || '')}">${quickDue('fwDue')}</div>
     <div class="f"><label for="fwSt">สถานะหลังส่งต่อ</label><select id="fwSt"><option>ส่งต่อแล้ว</option><option>กำลังดำเนินการ</option><option>เสร็จสิ้น</option></select></div>
@@ -1020,11 +1036,11 @@ function viewNew() {
       <div class="f c2 wide"><label for="nLw">หนังสือ ลว.</label><input id="nLw" type="date"></div>
       <div class="f c6"><label for="nBook">ที่ (เลขที่หนังสือ)</label><input id="nBook" placeholder="เช่น อว 78.xxx/1234 หรือ MDJ 37/2569"></div>
       <div class="f c6"><label for="nSubj">เรื่อง *</label><textarea id="nSubj" rows="2"></textarea></div>
-      <div class="f c3 wide"><label for="nFrom">จาก</label><input id="nFrom"></div>
-      <div class="f c3 wide"><label for="nTo">ถึง / เรียน</label><input id="nTo"></div>
-      <div class="f c3 wide"><label for="nCat">หมวดเรื่อง</label><select id="nCat">${opts(m.cats, true)}</select></div>
-      <div class="f c3 wide"><label for="nPur">วัตถุประสงค์</label><select id="nPur">${opts(m.purposes, true)}</select></div>
-      <div class="f c2 wide"><label for="nOwner">ผู้รับผิดชอบ</label><input id="nOwner" list="names"><datalist id="names">${m.names.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+      ${combo('nFrom', 'จาก', '', 'from')}
+      ${combo('nTo', 'ถึง / เรียน', '', 'to')}
+      ${combo('nCat', 'หมวดเรื่อง', '', 'cat')}
+      ${combo('nPur', 'วัตถุประสงค์', '', 'pur')}
+      ${combo('nOwner', 'ผู้รับผิดชอบ', '', 'names', 'c2 wide')}
       <div class="f c2"><label for="nUrg">ชั้นความเร็ว</label><select id="nUrg">${opts(m.urg.length ? m.urg : ['ปกติ'])}</select></div>
       <div class="f c2"><label for="nSec">ชั้นความลับ</label><select id="nSec">${opts(m.sec.length ? m.sec : ['ปกติ'])}</select></div>
       <div class="f c6"><label for="nNote">หมายเหตุ / การสั่งการ</label><input id="nNote"></div>
