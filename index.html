@@ -181,8 +181,11 @@ mark{background:color-mix(in srgb,#FFC83D 55%,transparent);color:inherit;border-
 .ychips button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
 .lrow:first-child{border-top:0}
 .lrow .chip svg.i{width:13px;height:13px}
-.f input.combo,input.combo{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238590A5' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 12px center!important;background-size:16px!important;padding-right:36px!important}
-input.combo::-webkit-calendar-picker-indicator{opacity:0;cursor:pointer}
+.f:has(>input[data-ac]){position:relative}
+.acbox{position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:30;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(20,27,45,.16);padding:4px;overflow:hidden}
+.aco{padding:9px 12px;border-radius:9px;cursor:pointer;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aco b{color:var(--accent);font-weight:700}
+.aco:hover,.aco.on{background:var(--accent-soft)}
 .qdue{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .qdue button{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:3px 11px;font-size:12.5px;color:var(--ink-2)}
 .qdue button:hover{border-color:var(--accent);color:var(--accent)}
@@ -643,7 +646,39 @@ const SG = {
   from: () => sugg(['from']), to: () => sugg(['to'])
 };
 const dlist = (id, arr) => `<datalist id="${id}">${arr.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
-const combo = (id, label, val, kind, cls, ph) => `<div class="f ${cls || 'c3 wide'}"><label for="${id}">${label}</label><input id="${id}" class="combo" list="${id}L" value="${esc(val || '')}" placeholder="${ph || 'เลือกจากรายการ หรือพิมพ์เอง'}" autocomplete="off">${dlist(id + 'L', SG[kind]())}</div>`;
+const combo = (id, label, val, kind, cls, ph) => `<div class="f ${cls || 'c3 wide'}"><label for="${id}">${label}</label><input id="${id}" data-ac="${kind}" value="${esc(val || '')}" placeholder="${ph || 'พิมพ์ 1–2 ตัว แล้วเลือก หรือพิมพ์เอง'}" autocomplete="off"></div>`;
+/* แนะนำอัตโนมัติ: พิมพ์นิดเดียว → เด้งรายการที่ตรงไม่เกิน 6 รายการ (ไม่ต้องเลื่อนหา) */
+const AC = { el: null, box: null, list: [], hit: [], i: -1 };
+function acClose() { if (AC.box) AC.box.remove(); AC.box = null; AC.hit = []; AC.i = -1; }
+function acShow(inp) {
+  const q = normT(inp.value);
+  if (!q) { acClose(); return; }
+  if (AC.el !== inp) { acClose(); AC.el = inp; AC.list = SG[inp.dataset.ac] ? SG[inp.dataset.ac]() : []; }
+  const starts = [], words = [], inside = [];
+  for (const x of AC.list) {
+    const n = normT(x); if (n === q) continue;
+    const k = n.indexOf(q); if (k < 0) continue;
+    (k === 0 ? starts : /[\s.(\/]/.test(n[k - 1]) ? words : inside).push(x);
+    if (starts.length >= 6) break;
+  }
+  AC.hit = starts.concat(words, inside).slice(0, 6); AC.i = -1;
+  if (!AC.hit.length) { acClose(); return; }
+  if (!AC.box) { AC.box = document.createElement('div'); AC.box.className = 'acbox'; AC.box.setAttribute('role', 'listbox'); inp.parentNode.appendChild(AC.box);
+    AC.box.onmousedown = e => { e.preventDefault(); const o = e.target.closest('[data-k]'); if (o) acPick(+o.dataset.k); }; }
+  const mark = x => { const n = normT(x), k = n.indexOf(q); return k < 0 ? esc(x) : esc(x.slice(0, k)) + '<b>' + esc(x.slice(k, k + q.length)) + '</b>' + esc(x.slice(k + q.length)); };
+  AC.box.innerHTML = AC.hit.map((x, k) => `<div class="aco" data-k="${k}" role="option">${mark(x)}</div>`).join('');
+}
+function acPick(k) { if (!AC.el || !AC.hit[k]) return; AC.el.value = AC.hit[k]; acClose(); AC.el.dispatchEvent(new Event('change', { bubbles: true })); }
+function acMove(d) { if (!AC.box) return; AC.i = (AC.i + d + AC.hit.length) % AC.hit.length; AC.box.querySelectorAll('.aco').forEach((o, k) => o.classList.toggle('on', k === AC.i)); }
+document.addEventListener('input', e => { if (e.target.matches && e.target.matches('input[data-ac]')) acShow(e.target); });
+document.addEventListener('focusout', e => { const t = e.target; if (t.matches && t.matches('input[data-ac]')) setTimeout(() => { if (AC.el === t && document.activeElement !== t) { acClose(); AC.el = null; } }, 120); });
+document.addEventListener('keydown', e => {
+  if (!AC.box || !e.target.matches || !e.target.matches('input[data-ac]')) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); acMove(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); acMove(-1); }
+  else if (e.key === 'Enter' && AC.i >= 0) { e.preventDefault(); acPick(AC.i); }
+  else if (e.key === 'Escape') { e.stopPropagation(); acClose(); }
+}, true);
 const opVals = p => { const v = id => ($('#' + p + id) || {}).value || ''; return { d1: v('D1'), d2: v('D2'), due: v('Due'), doer: v('Doer').trim(), venue: v('Venue').trim() }; };
 function letterRow(it, i, attr) {
   const out = it.dir === 'ส่ง';
@@ -745,7 +780,7 @@ function forwardLetter(it) {
   const names = (S.meta && S.meta.names) || [];
   const canLine = !!(S.line && S.line.token && S.line.recipients);
   openDrawer('ส่งต่อ ' + esc(it.label || ''), `<p class="note" style="margin:0">${esc(it.subject)}</p>
-    <div class="f"><label for="fwTo">ส่งต่อถึง *</label><input id="fwTo" list="fwNames" placeholder="เช่น อ.จรุงไทย / คุณกัลยา">${dlist('fwNames', SG.names())}</div>
+    <div class="f"><label for="fwTo">ส่งต่อถึง *</label><input id="fwTo" data-ac="names" autocomplete="off" placeholder="พิมพ์ชื่อ 1–2 ตัว แล้วเลือก หรือพิมพ์เอง"></div>
     <div class="f"><label for="fwNote">หมายเหตุ / การสั่งการ</label><textarea id="fwNote" rows="3" placeholder="เช่น เพื่อพิจารณา / เพื่อดำเนินการ"></textarea></div>
     <div class="f"><label for="fwDue">กำหนดส่งภายใน (ไม่บังคับ)</label><input id="fwDue" type="date" value="${esc(it.due || '')}">${quickDue('fwDue')}</div>
     <div class="f"><label for="fwSt">สถานะหลังส่งต่อ</label><select id="fwSt"><option>ส่งต่อแล้ว</option><option>กำลังดำเนินการ</option><option>เสร็จสิ้น</option></select></div>
